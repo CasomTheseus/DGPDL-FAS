@@ -1,0 +1,33 @@
+.DS_Store
+.idea/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.swp
+
+# local installers/envs
+Miniconda3-*.sh
+.env
+.venv/
+
+# data
+path_data/
+CASIA-FAS-Dataset/
+
+# outputs
+CMI-O*/
+output/
+outputs/
+runs/
+tensorboard/
+
+# checkpoints/logs
+*.pth
+*.pth.tar
+*.pt
+*.ckpt
+*.onnx
+*.log
+log.txt*
+events.out.tfevents.*

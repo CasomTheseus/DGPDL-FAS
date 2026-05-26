@@ -4,7 +4,6 @@ Function: Utils for Face Anti-spoofing
 import os, torch, sys, math, datetime
 from six import iteritems
 from sklearn.metrics import roc_curve, auc
-from scipy import interp
 import numpy as np
 from torchvision import utils
 from sklearn.metrics import roc_auc_score
@@ -213,11 +212,10 @@ def get_Metrics_at_Threshold(probs, labels, thr):
     AUC = roc_auc_score(labels, probs)
 
     test_fpr, test_tpr, _ = roc_curve(labels, probs, pos_label=1)
-    Recall2 = interp(0.01, test_fpr, test_tpr)
-    Recall3 = interp(0.001, test_fpr, test_tpr)
-    Recall4 = interp(0.0001, test_fpr, test_tpr)
+    Recall2 = np.interp(0.01, test_fpr, test_tpr)
+    Recall3 = np.interp(0.001, test_fpr, test_tpr)
+    Recall4 = np.interp(0.0001, test_fpr, test_tpr)
     return APCER, NPCER, ACER, ACC, AUC, Recall2, Recall3, Recall4
-
 
 
 

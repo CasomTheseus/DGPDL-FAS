@@ -6,6 +6,7 @@ import torch, copy
 import torch.nn as nn
 from torch.nn import functional as F
 from torch.cuda.amp import GradScaler, autocast
+from contextlib import nullcontext
 from dassl.engine import TRAINER_REGISTRY, TrainerX
 from dassl.utils import load_pretrained_weights, load_checkpoint
 from dassl.optim import build_optimizer, build_lr_scheduler
@@ -17,6 +18,21 @@ from util.loss import orthogonal_loss, dissimilar_loss, MMD_loss
 _tokenizer = _Tokenizer()
 from trainers.trainer_fas import TrainerX
 from util.loss import consistency_loss
+
+
+def get_default_device(cfg):
+    if torch.cuda.is_available():
+        return torch.device('cuda:%d' % cfg.TRAINER.GPU[0])
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def autocast_context(device, enabled):
+    if enabled and device.type == "cuda":
+        return autocast()
+    return nullcontext()
+
 
 class Attention_base2map(nn.Module):
     def __init__(self, dim, qkv_bias=False):
@@ -343,9 +359,13 @@ class DGPDL(TrainerX):
 
     def build_model(self):
         cfg = self.cfg
-        self.device = torch.device('cuda:%d' % cfg.TRAINER.GPU[0])
-        # self.device = torch.device('cpu')
+        self.device = get_default_device(cfg)
         self.prec = cfg.TRAINER.DGPDL.PREC
+        use_amp = self.prec == "amp" and self.device.type == "cuda"
+        if self.prec == "amp" and not use_amp:
+            print("AMP is only enabled for CUDA; using fp32 on this device.")
+            self.prec = "fp32"
+        print(f"Using device: {self.device}")
 
         print(f"Loading CLIP (backbone: {cfg.MODEL.BACKBONE.NAME})")
         clip_model = load_clip_to_cpu(cfg)
@@ -381,7 +401,7 @@ class DGPDL(TrainerX):
         self.optim = build_optimizer(self.model, cfg.OPTIM)
         self.sched = build_lr_scheduler(self.optim, cfg.OPTIM)
         self.register_model("MultiModalPromptLearner", self.model, self.optim, self.sched)
-        self.scaler = GradScaler() if self.prec == "amp" else None
+        self.scaler = GradScaler() if use_amp else None
         # Note that multi-gpu training could be slow because CLIP's size is
         # big, which slows down the copy operation in DataParallel
         # device_count = torch.cuda.device_count()
@@ -393,8 +413,8 @@ class DGPDL(TrainerX):
         XY_R, XY_L, XY_D = self.parse_batch_train(batch)
         model, optim, scaler = self.model, self.optim, self.scaler
 
-        if self.prec == "amp":
-            with autocast():
+        if self.prec == "amp" and self.device.type == "cuda":
+            with autocast_context(self.device, True):
                 logit, loss = model(XY_R, XY_L)
             optim.zero_grad()
             scaler.scale(loss).backward()
@@ -417,7 +437,7 @@ class DGPDL(TrainerX):
 
     def model_inference(self, batch):
         logits = []
-        with autocast():
+        with autocast_context(self.device, self.prec == "amp"):
             for idx, XY_R in enumerate(batch):
                 logit = self.model(XY_R)
                 logits.append(logit)

@@ -98,15 +98,19 @@ def load_checkpoint(fpath):
 
     map_location = None if torch.cuda.is_available() else "cpu"
 
+    load_kwargs = {"map_location": map_location}
+    if "weights_only" in torch.load.__code__.co_varnames:
+        # PyTorch 2.6+ defaults weights_only=True, which cannot read Dassl's
+        # checkpoint dict containing numpy scalar metadata.
+        load_kwargs["weights_only"] = False
+
     try:
-        checkpoint = torch.load(fpath, map_location=map_location)
+        checkpoint = torch.load(fpath, **load_kwargs)
 
     except UnicodeDecodeError:
         pickle.load = partial(pickle.load, encoding="latin1")
         pickle.Unpickler = partial(pickle.Unpickler, encoding="latin1")
-        checkpoint = torch.load(
-            fpath, pickle_module=pickle, map_location=map_location
-        )
+        checkpoint = torch.load(fpath, pickle_module=pickle, **load_kwargs)
 
     except Exception:
         print('Unable to load checkpoint from "{}"'.format(fpath))
